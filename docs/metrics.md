@@ -39,3 +39,24 @@ Note that arrival, schedule and completion time refer to a specific point in tim
 21. `replica_{replica_id}_stage_{stage_id}_busy_time_percent_weighted_mean`: Percentage of time a given replica stage is executing something on device - i.e. not waiting due to scheduling issues or pipeline bubbles.
 22. `replica_{replica_id}_stage_{stage_id}_mfu_weighted_mean`: Model FLOPS Utilization (MFU) at a per replica stage level - it tell how much value we are able to extract from the hardware. MFU increases with batch size, reduced bubble time, higher prefill tokens, etc.
 23. `request_arrivals_time_series`: Time series of request arrival timestamps.
+
+## Bounding time to the first token in capacity search
+
+By default, the config explorer checks only scheduling delay. To also limit
+time from arrival to prefill completion, add these arguments to the search
+command (both limits are in seconds).
+
+```sh
+--scheduling-delay-slo-quantile 0.99 --scheduling-delay-slo-value 0.2 --prefill-e2e-slo-value 0.5
+```
+
+A candidate passes when p99 scheduling delay is at most 200 ms and p99
+end-to-end prefill time is at most 500 ms. The latter already includes
+queueing. Vidur produces the first token at prefill completion, so this
+measures simulated time to first token without client or network overhead.
+
+The optional limit must be positive and finite. When enabled, the search
+computes both percentiles independently from the same run's
+`request_metrics.csv`, including for cached runs. This avoids subsampling
+in the scheduling delay plot. The two percentiles can come from different
+requests.
