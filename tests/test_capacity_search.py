@@ -30,7 +30,9 @@ def test_prefill_constraint(tmp_path, queue, prefill, limit, expected):
             f"request_scheduling_delay,prefill_e2e_time\n0,0\n{2 * queue},{2 * prefill}\n"
         )
     search = CapacitySearch(None, args)
-    assert search._is_under_sla(str(plot), config) == (expected, queue)
+    assert search._is_under_sla(
+        str(plot if limit is None else tmp_path / "request_metrics.csv"), config
+    ) == (expected, queue)
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf"])
@@ -72,11 +74,11 @@ def test_cached_run_rechecks_prefill(tmp_path):
         "request_scheduling_delay\n0.4\n"
     )
     metrics = path / "request_metrics.csv"
-    metrics.write_text("prefill_e2e_time\n0.61\n")
+    metrics.write_text("request_scheduling_delay,prefill_e2e_time\n0.41,0.61\n")
     search = CapacitySearch(job, args)
     assert search.is_under_sla(2.0) == (True, 0.4)
     args.prefill_e2e_slo_value = 0.5
-    assert search.is_under_sla(2.0) == (False, 0.4)
-    metrics.write_text("prefill_e2e_time\nNaN\n")
-    with pytest.raises(ValueError, match="Missing prefill"):
+    assert search.is_under_sla(2.0) == (False, 0.41)
+    metrics.write_text("request_scheduling_delay,prefill_e2e_time\n0.41,NaN\n")
+    with pytest.raises(ValueError, match="Missing request"):
         search.is_under_sla(2.0)

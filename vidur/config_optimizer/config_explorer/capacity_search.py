@@ -3,7 +3,6 @@ import glob
 import os
 import platform
 import shlex
-from pathlib import Path
 from subprocess import Popen
 
 import pandas as pd
@@ -59,49 +58,40 @@ class CapacitySearch:
         return command
 
     def _get_result_file(self, run_dir: str) -> str:
-        scheduling_delay_file = glob.glob(
-            f"{run_dir}/*/plots/request_scheduling_delay.csv"
+        # Plot CSVs can be subsampled. Use aligned request rows for both limits.
+        filename = (
+            "request_metrics.csv"
+            if self.args.prefill_e2e_slo_value is not None
+            else "plots/request_scheduling_delay.csv"
         )
-        if len(scheduling_delay_file) == 0:
-            return
-
-        return scheduling_delay_file[0]
+        return next(glob.iglob(f"{run_dir}/*/{filename}"), None)
 
     def _is_under_sla(
         self,
         result_file: str,
         simulator_config: SimulationConfig,
     ) -> tuple[bool, float]:
-        scheduling_delay_df = pd.read_csv(result_file)
-        scheduling_delay = scheduling_delay_df["request_scheduling_delay"].quantile(
-            self.args.scheduling_delay_slo_quantile
-        )
-        is_under_scheduling_delay_sla = (
-            scheduling_delay <= self.args.scheduling_delay_slo_value
-        )
+        columns = ["request_scheduling_delay"]
+        prefill_limit = self.args.prefill_e2e_slo_value
+        if prefill_limit is not None:
+            columns.append("prefill_e2e_time")
+
+        metrics = pd.read_csv(result_file, usecols=columns)
+        if prefill_limit is not None and (metrics.empty or metrics.isna().any().any()):
+            raise ValueError(f"Missing request measurements in {result_file}")
+
+        quantile = self.args.scheduling_delay_slo_quantile
+        latencies = metrics.quantile(quantile)
+        scheduling_delay = latencies["request_scheduling_delay"]
+        meets_sla = scheduling_delay <= self.args.scheduling_delay_slo_value
+        if prefill_limit is not None:
+            meets_sla = meets_sla and latencies["prefill_e2e_time"] <= prefill_limit
 
         logger.info(
-            f"{simulator_config.to_human_readable_name()} - Scheduling delay (P{self.args.scheduling_delay_slo_quantile}): {scheduling_delay}",
+            f"{simulator_config.to_human_readable_name()} - "
+            f"P{quantile * 100:g} latencies (seconds): {latencies.to_dict()}"
         )
-        if self.args.prefill_e2e_slo_value is None:
-            return is_under_scheduling_delay_sla, scheduling_delay
-
-        # Read the same run's per-request data. Plot CSVs can be subsampled.
-        metrics_file = Path(result_file).parents[1] / "request_metrics.csv"
-        prefill = pd.read_csv(metrics_file, usecols=["prefill_e2e_time"])[
-            "prefill_e2e_time"
-        ]
-        if prefill.empty or prefill.isna().any():
-            raise ValueError(f"Missing prefill measurements in {metrics_file}")
-        latency = prefill.quantile(self.args.scheduling_delay_slo_quantile)
-        logger.info(
-            f"End-to-end prefill (P{self.args.scheduling_delay_slo_quantile}): {latency}"
-        )
-        return (
-            is_under_scheduling_delay_sla
-            and latency <= self.args.prefill_e2e_slo_value,
-            scheduling_delay,
-        )
+        return meets_sla, scheduling_delay
 
     def is_under_sla(self, qps: float) -> tuple[bool, float]:
         simulator_config = SimulationConfig(
