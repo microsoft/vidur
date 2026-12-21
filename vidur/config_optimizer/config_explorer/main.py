@@ -9,6 +9,7 @@ A system is characterised by:
 
 import argparse
 import json
+import math
 import os
 import time
 
@@ -34,6 +35,11 @@ def get_args():
     parser.add_argument("--config-path", type=str, required=True)
     parser.add_argument("--scheduling-delay-slo-value", type=float, default=5.0)
     parser.add_argument("--scheduling-delay-slo-quantile", type=float, default=0.99)
+    parser.add_argument(
+        "--prefill-e2e-slo-value",
+        type=float,
+        help="Also bound arrival-to-prefill completion in seconds at the scheduling delay quantile.",
+    )
     parser.add_argument("--max-iterations", type=int, default=20)
     parser.add_argument(
         "--time-limit", type=int, default=30, help="Time limit in minutes"
@@ -42,6 +48,11 @@ def get_args():
     parser.add_argument("--skip-cache-warmup", action="store_true")
 
     args = parser.parse_args()
+
+    if args.prefill_e2e_slo_value is not None and not (
+        math.isfinite(args.prefill_e2e_slo_value) and args.prefill_e2e_slo_value > 0
+    ):
+        parser.error("--prefill-e2e-slo-value must be finite and positive")
 
     default_num_threads = os.cpu_count() - 2
     if args.num_threads is not None:

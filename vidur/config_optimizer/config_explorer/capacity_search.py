@@ -3,6 +3,7 @@ import glob
 import os
 import platform
 import shlex
+from pathlib import Path
 from subprocess import Popen
 
 import pandas as pd
@@ -82,7 +83,25 @@ class CapacitySearch:
         logger.info(
             f"{simulator_config.to_human_readable_name()} - Scheduling delay (P{self.args.scheduling_delay_slo_quantile}): {scheduling_delay}",
         )
-        return is_under_scheduling_delay_sla, scheduling_delay
+        if self.args.prefill_e2e_slo_value is None:
+            return is_under_scheduling_delay_sla, scheduling_delay
+
+        # Read the same run's per-request data. Plot CSVs can be subsampled.
+        metrics_file = Path(result_file).parents[1] / "request_metrics.csv"
+        prefill = pd.read_csv(metrics_file, usecols=["prefill_e2e_time"])[
+            "prefill_e2e_time"
+        ]
+        if prefill.empty or prefill.isna().any():
+            raise ValueError(f"Missing prefill measurements in {metrics_file}")
+        latency = prefill.quantile(self.args.scheduling_delay_slo_quantile)
+        logger.info(
+            f"End-to-end prefill (P{self.args.scheduling_delay_slo_quantile}): {latency}"
+        )
+        return (
+            is_under_scheduling_delay_sla
+            and latency <= self.args.prefill_e2e_slo_value,
+            scheduling_delay,
+        )
 
     def is_under_sla(self, qps: float) -> tuple[bool, float]:
         simulator_config = SimulationConfig(
