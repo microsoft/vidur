@@ -161,12 +161,9 @@ class CapacitySearch:
 
                 left = qps
             else:
-                if scheduling_delay > 500:
-                    right = qps / 2
-                elif scheduling_delay > 1000:
-                    right = qps / 4
-                else:
-                    right = qps
+                # Only this QPS was ruled out. Dividing it can move the
+                # upper bound below an already feasible lower bound.
+                right = qps
 
                 min_qps_over_sla = min(min_qps_over_sla, qps)
 
