@@ -579,33 +579,22 @@ class MetricsStore:
             RequestMetricsHistogram.REQUEST_NUM_RESTARTS
         ].put(request.id, request.num_restarts)
 
-    def _update_per_token_execution_times(
-        self, time: float, request: Request, batch: Batch
-    ) -> None:
-        # if prefill has just finished in this iteration, update the prefill completion time series
+    def _update_per_token_execution_times(self, time: float, request: Request) -> None:
         if (
-            time == request.prefill_completed_at
-            and self._config.store_token_completion_metrics
+            not self._config.store_token_completion_metrics
+            or not request.is_prefill_complete
         ):
-            self._token_completion_metrics_time_series[
-                TokenCompletionMetricsTimeSeries.PREFILL_COMPLETIONS
-            ].put(
-                time,
-                request.num_prefill_tokens,
-            )
-
-        # determine if this was prefill or decode token
-        if not request.has_started_decode:
             return
 
-        if not self._config.store_token_completion_metrics:
+        if request.latest_inter_token_time is None:
+            self._token_completion_metrics_time_series[
+                TokenCompletionMetricsTimeSeries.PREFILL_COMPLETIONS
+            ].put(time, request.num_prefill_tokens)
             return
 
         self._token_metrics_time_distribution[
             TokenMetricsTimeDistribution.DECODE_TOKEN_EXECUTION_PLUS_PREMPTION_TIME
-        ].put(
-            time - batch.scheduled_at + request.latest_iteration_scheduling_delay,
-        )
+        ].put(request.latest_inter_token_time)
 
         self._token_completion_metrics_time_series[
             TokenCompletionMetricsTimeSeries.DECODE_COMPLETIONS
@@ -649,7 +638,7 @@ class MetricsStore:
             self._replica_memory_usage[replica_id - 1].put(time, memory_usage_percent)
 
         for request in batch.requests:
-            self._update_per_token_execution_times(time, request, batch)
+            self._update_per_token_execution_times(time, request)
 
         if not self._config.store_batch_metrics:
             return

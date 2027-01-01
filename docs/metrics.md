@@ -25,7 +25,7 @@ Note that arrival, schedule and completion time refer to a specific point in tim
 7. `request_scheduling_delay_cdf`: CDF of request scheduling delay ($s_r - a_r$).
 8. `request_execution_time_cdf`: CDF of request execution time ($e_r$).
 9. `request_preempted_time_cdf`: CDF of request preemption time ($p_r$).
-10. `decode_token_execution_plus_preemption_times`: CDF of per decode token execution time and preemption time - i.e. inter-token delay observed by the user.
+10. `decode_token_execution_plus_preemption_times`: CDF of per decode token execution time and preemption time - i.e. inter-token delay observed by the user. A request with $n$ output tokens contributes $n-1$ intervals over the full run. Each interval includes any time spent waiting for rescheduling and recomputing the prefix.
 11. `batch_num_tokens_cdf`: CDF of total number of tokens to be processed in a batch (sum of prefill tokens + one per decode request). This distribution is useful towards understanding how the compute load is distributed across batches. Note that with iteration level scheduling a batch is formed at every iteration.
 12. `batch_sizes_cdf`: CDF of batch sizes - usually larger batch sizes imply higher throughput.
 13. `prefill_time_e2e_cdf`: CDF of end-to-end latency to the first output token (time-to-first-byte), i.e, time elapsed since the request arrival to the point where first output is generated ($f_r - a_r$).
