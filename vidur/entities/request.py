@@ -1,4 +1,4 @@
-from typing import Tuple
+from typing import Optional, Tuple
 
 from vidur.entities.base_entity import BaseEntity
 from vidur.logger import init_logger
@@ -46,6 +46,8 @@ class Request(BaseEntity):
         self._preempted_time = 0
         self._completed_at = 0
         self._prefill_completed_at = 0
+        self._last_output_at: Optional[float] = None
+        self._latest_inter_token_time: Optional[float] = None
         self._latest_stage_scheduled_at = 0
         self._latest_stage_completed_at = 0
         self._latest_iteration_scheduled_at = 0
@@ -97,6 +99,11 @@ class Request(BaseEntity):
     @check_scheduled
     def prefill_completed_at(self) -> float:
         return self._prefill_completed_at
+
+    @property
+    def latest_inter_token_time(self) -> Optional[float]:
+        """Time between the last two outputs, including any recomputation."""
+        return self._latest_inter_token_time
 
     @property
     @check_scheduled
@@ -234,11 +241,14 @@ class Request(BaseEntity):
             # we get one decode token when the prefill processing completes
             self._num_processed_tokens += 1
 
-            # we must record the prefill completion time only in the first time
-            # in the subsequent restarts, we keep adding the previously decoded
-            # tokens to the prefill tokens - that is irrelevant to the original prefill
-            if self._prefill_completed_at == 0:
+        # Completing a prefill (including recomputation) emits a token.
+        # Partial chunks must not advance the output clock.
+        if self._is_prefill_complete:
+            if self._last_output_at is None:
                 self._prefill_completed_at = time
+            else:
+                self._latest_inter_token_time = time - self._last_output_at
+            self._last_output_at = time
 
         # check if request is completed
         if self._num_processed_tokens == self.total_tokens:
@@ -294,11 +304,12 @@ class Request(BaseEntity):
     def restart(self):
         logger.debug(f"Restarting request {self._id}")
 
-        # when we restart the request, we can process all the previously
-        # decoded tokens in parallel (i.e., we can prefill all the tokens)
-        total_tokens = self._num_prefill_tokens + self._num_decode_tokens
-        self._num_prefill_tokens = self._num_processed_tokens
-        self._num_decode_tokens = total_tokens - self._num_prefill_tokens
+        # Preserve the entire prefix, even if only part of it was processed.
+        # Only outputs from this attempt extend the next prefill.
+        decoded = self.num_processed_decode_tokens
+        self._num_prefill_tokens += decoded
+        self._num_decode_tokens -= decoded
+        self._latest_inter_token_time = None
 
         self._num_processed_tokens = 0
         self._scheduled = False
